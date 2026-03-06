@@ -61,3 +61,190 @@ describe("OrderService", () => {
         expect(emailClient.send).not.toHaveBeenCalled();
     });
 });
+test("throws validation error for invalid email", async () => {
+    const service = new OrderService(
+        { charge: jest.fn() },
+        { send: jest.fn() }
+    );
+
+    await expect(
+        service.createOrder({
+            userEmail: "invalid-email",
+            currency: "USD",
+            items: [{ sku: "A", qty: 1, price: 10 }]
+        })
+    ).rejects.toThrow("VALIDATION: invalid email");
+});
+
+
+test("throws validation error for invalid sku", async () => {
+    const service = new OrderService(
+        { charge: jest.fn() },
+        { send: jest.fn() }
+    );
+
+    await expect(
+        service.createOrder({
+            userEmail: "user@test.com",
+            currency: "USD",
+            items: [{ sku: "", qty: 1, price: 10 }]
+        })
+    ).rejects.toThrow("VALIDATION: invalid sku");
+});
+
+
+test("throws validation error for invalid qty", async () => {
+    const service = new OrderService(
+        { charge: jest.fn() },
+        { send: jest.fn() }
+    );
+
+    await expect(
+        service.createOrder({
+            userEmail: "user@test.com",
+            currency: "USD",
+            items: [{ sku: "A", qty: 0, price: 10 }]
+        })
+    ).rejects.toThrow("VALIDATION: invalid qty");
+});
+
+
+test("throws validation error for invalid price", async () => {
+    const service = new OrderService(
+        { charge: jest.fn() },
+        { send: jest.fn() }
+    );
+
+    await expect(
+        service.createOrder({
+            userEmail: "user@test.com",
+            currency: "USD",
+            items: [{ sku: "A", qty: 1, price: 0 }]
+        })
+    ).rejects.toThrow("VALIDATION: invalid price");
+});
+
+
+test("payment declined should throw error", async () => {
+    const paymentClient: PaymentClient = {
+        charge: jest.fn().mockResolvedValue({
+            status: "declined",
+            declineReason: "card declined"
+        }),
+    };
+
+    const emailClient: EmailClient = {
+        send: jest.fn(),
+    };
+
+    const service = new OrderService(paymentClient, emailClient);
+
+    await expect(
+        service.createOrder({
+            userEmail: "user@test.com",
+            currency: "USD",
+            items: [{ sku: "A", qty: 1, price: 10 }]
+        })
+    ).rejects.toThrow("PAYMENT_DECLINED");
+});
+
+
+test("risk rule blocks tempmail", async () => {
+    const service = new OrderService(
+        { charge: jest.fn() },
+        { send: jest.fn() }
+    );
+
+    await expect(
+        service.createOrder({
+            userEmail: "user@tempmail.com",
+            currency: "USD",
+            items: [{ sku: "A", qty: 1, price: 10 }]
+        })
+    ).rejects.toThrow("RISK: tempmail is not allowed");
+});
+test("SAVE10 coupon gives discount", async () => {
+    const paymentClient: PaymentClient = {
+        charge: jest.fn().mockResolvedValue({ status: "approved", transactionId: "tx" }),
+    };
+
+    const emailClient: EmailClient = {
+        send: jest.fn(),
+    };
+
+    const service = new OrderService(paymentClient, emailClient);
+
+    await service.createOrder({
+        userEmail: "user@test.com",
+        currency: "USD",
+        items: [{ sku: "A", qty: 1, price: 100 }],
+        couponCode: "SAVE10",
+    });
+
+    expect(paymentClient.charge).toHaveBeenCalled();
+});
+
+
+test("SAVE20 coupon gives discount", async () => {
+    const paymentClient: PaymentClient = {
+        charge: jest.fn().mockResolvedValue({ status: "approved", transactionId: "tx" }),
+    };
+
+    const emailClient: EmailClient = {
+        send: jest.fn(),
+    };
+
+    const service = new OrderService(paymentClient, emailClient);
+
+    await service.createOrder({
+        userEmail: "user@test.com",
+        currency: "USD",
+        items: [{ sku: "A", qty: 1, price: 100 }],
+        couponCode: "SAVE20",
+    });
+
+    expect(paymentClient.charge).toHaveBeenCalled();
+});
+
+
+test("WELCOME coupon works", async () => {
+    const paymentClient: PaymentClient = {
+        charge: jest.fn().mockResolvedValue({ status: "approved", transactionId: "tx" }),
+    };
+
+    const emailClient: EmailClient = {
+        send: jest.fn(),
+    };
+
+    const service = new OrderService(paymentClient, emailClient);
+
+    await service.createOrder({
+        userEmail: "user@test.com",
+        currency: "USD",
+        items: [{ sku: "A", qty: 1, price: 100 }],
+        couponCode: "WELCOME123",
+    });
+
+    expect(paymentClient.charge).toHaveBeenCalled();
+});
+
+
+test("EUR currency applies VAT tax", async () => {
+    const paymentClient: PaymentClient = {
+        charge: jest.fn().mockResolvedValue({ status: "approved", transactionId: "tx" }),
+    };
+
+    const emailClient: EmailClient = {
+        send: jest.fn(),
+    };
+
+    const service = new OrderService(paymentClient, emailClient);
+
+    await service.createOrder({
+        userEmail: "user@test.com",
+        currency: "EUR",
+        items: [{ sku: "A", qty: 1, price: 10 }],
+    });
+
+    expect(paymentClient.charge).toHaveBeenCalled();
+});

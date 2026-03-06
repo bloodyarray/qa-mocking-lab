@@ -50,15 +50,12 @@ export class OrderService {
     ) {}
 
     async createOrder(input: CreateOrderInput): Promise<CreateOrderResult> {
-        // 1) validate
         this.validateInput(input);
 
-        // 2) normalize
         const normalizedEmail = input.userEmail.trim().toLowerCase();
         const orderId = this.generateId();
         const createdAtIso = new Date().toISOString();
 
-        // 3) calculate total
         const subtotalCents = this.calcSubtotalCents(input.items);
         const discountCents = this.calcDiscountCents(subtotalCents, input.couponCode);
         const shippingCents = this.calcShippingCents(subtotalCents, input.currency);
@@ -66,27 +63,22 @@ export class OrderService {
 
         const totalCents = Math.max(0, subtotalCents - discountCents) + shippingCents + taxCents;
 
-        // 4) fraud-ish rules (students should test!)
         this.applyRiskRules(normalizedEmail, totalCents);
 
-        // 5) charge
         const payment = await this.paymentClient.charge(totalCents, input.currency, orderId);
 
-        // 6) if declined → do NOT send email, throw error with reason
         if (payment.status === "declined") {
             throw new Error(`PAYMENT_DECLINED: ${payment.declineReason ?? "unknown"}`);
         }
 
-        // 7) build order
         const order: Order = {
             id: orderId,
             userEmail: normalizedEmail,
-            items: input.items.map((i) => ({ ...i })), // shallow copy
+            items: input.items.map((i) => ({ ...i })),
             couponCode: input.couponCode ?? null,
             createdAtIso,
         };
 
-        // 8) confirmation email
         await this.emailClient.send(
             normalizedEmail,
             `Order ${order.id} confirmed`,
@@ -95,10 +87,6 @@ export class OrderService {
 
         return { order, totalCents, payment };
     }
-
-    // -----------------------
-    // Implementation details
-    // -----------------------
 
     private validateInput(input: CreateOrderInput) {
         if (!input.userEmail || !input.userEmail.includes("@")) {
@@ -116,7 +104,6 @@ export class OrderService {
     }
 
     private calcSubtotalCents(items: OrderItem[]): number {
-        // use cents rounding
         let sum = 0;
         for (const it of items) {
             sum += Math.round(it.price * 100) * it.qty;
@@ -128,44 +115,37 @@ export class OrderService {
         const code = (couponCode ?? "").trim().toUpperCase();
         if (!code) return 0;
 
-        // Students should test these branches
         if (code === "SAVE10") return Math.floor(subtotalCents * 0.1);
         if (code === "SAVE20") return Math.floor(subtotalCents * 0.2);
-        if (code === "FREESHIP") return 0; // shipping handled elsewhere
-        if (code.startsWith("WELCOME")) return Math.min(1500, Math.floor(subtotalCents * 0.05)); // max $15
+        if (code === "FREESHIP") return 0;
+        if (code.startsWith("WELCOME")) return Math.min(1500, Math.floor(subtotalCents * 0.05));
         throw new Error("VALIDATION: unknown coupon");
     }
 
     private calcShippingCents(subtotalCents: number, currency: "USD" | "EUR"): number {
-        // Students should test currency and coupon interaction
         const base = currency === "USD" ? 799 : 699;
-        if (subtotalCents >= 5000) return 0; // free shipping over $50/€50
+        if (subtotalCents >= 5000) return 0;
         return base;
     }
 
     private calcTaxCents(taxableCents: number, currency: "USD" | "EUR"): number {
         if (taxableCents <= 0) return 0;
 
-        // Students should test VAT/Tax difference
         if (currency === "EUR") {
-            // VAT 20%
             return Math.round(taxableCents * 0.2);
         }
-        // US tax 8.25%
+
         return Math.round(taxableCents * 0.0825);
     }
 
     private applyRiskRules(email: string, totalCents: number) {
-        // Students should test these rules
         if (email.endsWith("@tempmail.com")) {
             throw new Error("RISK: tempmail is not allowed");
         }
         if (totalCents > 200_000) {
-            // > $2000
             throw new Error("RISK: amount too high");
         }
         if (email.includes("+") && totalCents > 50_000) {
-            // plus aliasing for high amounts
             throw new Error("RISK: plus-alias high amount");
         }
     }
@@ -190,7 +170,6 @@ export class OrderService {
     }
 
     private generateId() {
-        // not crypto-safe; fine for lab
         return `ord_${Math.random().toString(16).slice(2, 10)}`;
     }
 }
